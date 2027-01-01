@@ -1,0 +1,269 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated school administrator profile linked to one isolated workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["admin"] },
+        "setupCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "workspaceId", "role", "setupCompleted", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Isolated school workspace owned by a single Google-authenticated administrator.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "schoolName": { "type": "string", "maxLength": 160 },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "schoolAddress": { "type": "string", "maxLength": 300 },
+        "schoolPhone": { "type": "string", "maxLength": 40 },
+        "principalName": { "type": "string", "maxLength": 120 },
+        "logoDataUrl": { "type": "string", "maxLength": 150000 },
+        "setupCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerId", "schoolName", "academicYear", "setupCompleted", "createdAt", "updatedAt"]
+    },
+    "SchoolSettingsDoc": {
+      "title": "SchoolSettingsDoc",
+      "description": "Workspace-scoped bell schedule and academic policy configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "schoolName": { "type": "string", "maxLength": 160 },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "workingDays": { "type": "array" },
+        "periodsPerDay": { "type": "integer" },
+        "periodDurationMinutes": { "type": "integer" },
+        "schoolStartTime": { "type": "string", "maxLength": 10 },
+        "shortBreakAfterPeriod": { "type": "integer" },
+        "shortBreakDurationMinutes": { "type": "integer" },
+        "lunchBreakAfterPeriod": { "type": "integer" },
+        "lunchDurationMinutes": { "type": "integer" },
+        "maxConsecutivePeriodsPerTeacher": { "type": "integer" },
+        "schoolAddress": { "type": "string", "maxLength": 300 },
+        "schoolPhone": { "type": "string", "maxLength": 40 },
+        "principalName": { "type": "string", "maxLength": 120 },
+        "logoDataUrl": { "type": "string", "maxLength": 150000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspaceId", "schoolName", "academicYear", "workingDays", "periodsPerDay", "periodDurationMinutes", "schoolStartTime", "lunchBreakAfterPeriod", "lunchDurationMinutes", "maxConsecutivePeriodsPerTeacher", "updatedAt"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Faculty profile with qualifications, eligibility, weekly cap, and availability.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "teacherCode": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "department": { "type": "string", "maxLength": 80 },
+        "qualifications": { "type": "array" },
+        "specializations": { "type": "array" },
+        "eligibleSubjectIds": { "type": "array" },
+        "eligibleClassIds": { "type": "array" },
+        "maxWeeklyPeriods": { "type": "integer" },
+        "unavailableDays": { "type": "array" },
+        "availabilityOverrides": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "teacherCode", "name", "department", "qualifications", "specializations", "eligibleSubjectIds", "eligibleClassIds", "maxWeeklyPeriods", "unavailableDays", "availabilityOverrides", "status", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Curriculum subject with code, category, weekly period defaults, and lab requirement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 140 },
+        "department": { "type": "string", "maxLength": 80 },
+        "defaultWeeklyPeriods": { "type": "integer" },
+        "requiresLab": { "type": "boolean" },
+        "applicableClassIds": { "type": "array" },
+        "description": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "code", "name", "department", "defaultWeeklyPeriods", "requiresLab", "status", "createdAt", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "Grade level containing bounded sections with rooms and student capacities.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "numericLevel": { "type": "integer" },
+        "academicTrack": { "type": "string", "maxLength": 120 },
+        "sections": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "name", "numericLevel", "sections", "createdAt", "updatedAt"]
+    },
+    "SectionRecord": {
+      "title": "SectionRecord",
+      "description": "Normalized class section record stored under the workspace sections collection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 40 },
+        "roomNumber": { "type": "string", "maxLength": 40 },
+        "capacity": { "type": "integer" },
+        "classTeacherId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "classId", "name", "roomNumber", "capacity", "updatedAt"]
+    },
+    "TeachingAssignment": {
+      "title": "TeachingAssignment",
+      "description": "Mapping of class, section, subject, eligible teacher, and required weekly periods.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "classId": { "type": "string", "maxLength": 128 },
+        "sectionId": { "type": "string", "maxLength": 128 },
+        "subjectId": { "type": "string", "maxLength": 128 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "requiredWeeklyPeriods": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "classId", "sectionId", "subjectId", "teacherId", "requiredWeeklyPeriods", "createdAt", "updatedAt"]
+    },
+    "TimetableRecord": {
+      "title": "TimetableRecord",
+      "description": "Generated and verified master timetable with metrics, verification report, and warnings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "weekId": { "type": "string", "maxLength": 40 },
+        "weekLabel": { "type": "string", "maxLength": 120 },
+        "generatedAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "workingDays": { "type": "array" },
+        "periodsPerDay": { "type": "integer" },
+        "selectedSectionKeys": { "type": "array" },
+        "slots": { "type": "array" },
+        "metrics": { "type": "object" },
+        "verification": { "type": "object" },
+        "warnings": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "academicYear", "generatedAt", "status", "workingDays", "periodsPerDay", "selectedSectionKeys", "slots", "metrics", "verification", "warnings", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Workspace audit log entry for administrative actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["created", "updated", "deleted", "generated", "exported", "reset"] },
+        "entityType": { "type": "string", "enum": ["teacher", "subject", "class", "section", "assignment", "timetable", "settings", "system"] },
+        "entityName": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workspaceId", "action", "entityType", "entityName", "summary", "timestamp"]
+    },
+    "AssistantMessage": {
+      "title": "AssistantMessage",
+      "description": "Isolated AI Assistant conversation message belonging to one workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant", "error", "system-notice"] },
+        "content": { "type": "string", "maxLength": 12000 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "model": { "type": "string", "maxLength": 80 },
+        "relatedSection": { "type": "string", "maxLength": 40 },
+        "relatedLabel": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "ownerId", "workspaceId", "role", "content", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private administrator profile document strictly readable/writable by its owner."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Top-level isolated school workspace metadata owned by a single administrator."
+    },
+    "/workspaces/{workspaceId}/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/SchoolSettingsDoc" },
+      "description": "School schedule policy and institution details for this workspace."
+    },
+    "/workspaces/{workspaceId}/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Faculty directory scoped to the workspace."
+    },
+    "/workspaces/{workspaceId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Subject catalog scoped to the workspace."
+    },
+    "/workspaces/{workspaceId}/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "Classes and bounded section definitions scoped to the workspace."
+    },
+    "/workspaces/{workspaceId}/sections/{sectionId}": {
+      "schema": { "$ref": "#/entities/SectionRecord" },
+      "description": "Normalized class section documents scoped to the workspace."
+    },
+    "/workspaces/{workspaceId}/teachingAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/TeachingAssignment" },
+      "description": "Class-section-subject-teacher mappings scoped to the workspace."
+    },
+    "/workspaces/{workspaceId}/timetables/{timetableId}": {
+      "schema": { "$ref": "#/entities/TimetableRecord" },
+      "description": "Generated and verified master timetable records scoped to the workspace."
+    },
+    "/workspaces/{workspaceId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Recent administrative activity logs scoped to the workspace."
+    },
+    "/workspaces/{workspaceId}/assistantMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/AssistantMessage" },
+      "description": "Private AI assistant chat history scoped to the workspace."
+    }
+  }
+}

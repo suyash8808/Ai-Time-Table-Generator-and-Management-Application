@@ -1,0 +1,537 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Hardened Global Primitives (Eight Pillars)
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isBoundedStringList(val, maxSize) {
+      return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is string);
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isVerified()
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    function hasValidOwnership(data, workspaceId) {
+      return data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.workspaceId is string
+        && data.workspaceId == workspaceId;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (called on BOTH create and update)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'workspaceId', 'role', 'setupCompleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'workspaceId', 'role', 'setupCompleted', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && isNonEmptyString(data.email, 200)
+        && isNonEmptyString(data.displayName, 120)
+        && isOptionalString(data, 'photoURL', 500)
+        && isValidId(data.workspaceId)
+        && data.role == 'admin'
+        && data.setupCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'ownerId', 'schoolName', 'academicYear', 'setupCompleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceId', 'ownerId', 'schoolName', 'academicYear', 'schoolAddress', 'schoolPhone', 'principalName', 'logoDataUrl', 'setupCompleted', 'createdAt', 'updatedAt'])
+        && data.workspaceId is string && data.workspaceId == workspaceId
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.schoolName is string && data.schoolName.size() <= 160
+        && data.academicYear is string && data.academicYear.size() <= 40
+        && isOptionalString(data, 'schoolAddress', 300)
+        && isOptionalString(data, 'schoolPhone', 40)
+        && isOptionalString(data, 'principalName', 120)
+        && isOptionalString(data, 'logoDataUrl', 150000)
+        && data.setupCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data, workspaceId) {
+      return data.keys().hasAll([
+          'ownerId', 'workspaceId', 'schoolName', 'academicYear', 'workingDays',
+          'periodsPerDay', 'periodDurationMinutes', 'schoolStartTime',
+          'lunchBreakAfterPeriod', 'lunchDurationMinutes',
+          'maxConsecutivePeriodsPerTeacher', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'workspaceId', 'schoolName', 'academicYear', 'workingDays',
+          'periodsPerDay', 'periodDurationMinutes', 'schoolStartTime',
+          'shortBreakAfterPeriod', 'shortBreakDurationMinutes',
+          'lunchBreakAfterPeriod', 'lunchDurationMinutes',
+          'maxConsecutivePeriodsPerTeacher', 'schoolAddress', 'schoolPhone',
+          'principalName', 'logoDataUrl', 'updatedAt'
+        ])
+        && hasValidOwnership(data, workspaceId)
+        && data.schoolName is string && data.schoolName.size() <= 160
+        && data.academicYear is string && data.academicYear.size() <= 40
+        && data.workingDays is list && data.workingDays.size() >= 1 && data.workingDays.size() <= 6
+        && data.workingDays.hasOnly(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])
+        && data.periodsPerDay is int && data.periodsPerDay >= 4 && data.periodsPerDay <= 12
+        && data.periodDurationMinutes is int && data.periodDurationMinutes >= 25 && data.periodDurationMinutes <= 90
+        && isNonEmptyString(data.schoolStartTime, 10)
+        && isOptionalInt(data, 'shortBreakAfterPeriod', 0, 11)
+        && isOptionalInt(data, 'shortBreakDurationMinutes', 5, 45)
+        && data.lunchBreakAfterPeriod is int && data.lunchBreakAfterPeriod >= 1 && data.lunchBreakAfterPeriod <= 11
+        && data.lunchDurationMinutes is int && data.lunchDurationMinutes >= 15 && data.lunchDurationMinutes <= 90
+        && data.maxConsecutivePeriodsPerTeacher is int && data.maxConsecutivePeriodsPerTeacher >= 1 && data.maxConsecutivePeriodsPerTeacher <= 6
+        && isOptionalString(data, 'schoolAddress', 300)
+        && isOptionalString(data, 'schoolPhone', 40)
+        && isOptionalString(data, 'principalName', 120)
+        && isOptionalString(data, 'logoDataUrl', 150000)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacher(data, workspaceId, teacherId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'workspaceId', 'teacherCode', 'name', 'department',
+          'qualifications', 'specializations', 'eligibleSubjectIds', 'eligibleClassIds',
+          'maxWeeklyPeriods', 'unavailableDays', 'availabilityOverrides', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'workspaceId', 'teacherCode', 'name', 'email', 'phone',
+          'department', 'qualifications', 'specializations', 'eligibleSubjectIds',
+          'eligibleClassIds', 'maxWeeklyPeriods', 'unavailableDays',
+          'availabilityOverrides', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == teacherId
+        && hasValidOwnership(data, workspaceId)
+        && isNonEmptyString(data.teacherCode, 40)
+        && isNonEmptyString(data.name, 140)
+        && isOptionalString(data, 'email', 200)
+        && isOptionalString(data, 'phone', 40)
+        && isNonEmptyString(data.department, 80)
+        && isBoundedStringList(data.qualifications, 25)
+        && isBoundedStringList(data.specializations, 25)
+        && isBoundedStringList(data.eligibleSubjectIds, 60)
+        && isBoundedStringList(data.eligibleClassIds, 40)
+        && data.maxWeeklyPeriods is int && data.maxWeeklyPeriods >= 1 && data.maxWeeklyPeriods <= 48
+        && data.unavailableDays is list && data.unavailableDays.size() <= 6
+        && data.unavailableDays.hasOnly(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])
+        && data.availabilityOverrides is list && data.availabilityOverrides.size() <= 72
+        && data.status in ['active', 'inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubject(data, workspaceId, subjectId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'workspaceId', 'code', 'name', 'department',
+          'defaultWeeklyPeriods', 'requiresLab', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'workspaceId', 'code', 'name', 'department',
+          'defaultWeeklyPeriods', 'requiresLab', 'applicableClassIds',
+          'description', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == subjectId
+        && hasValidOwnership(data, workspaceId)
+        && isNonEmptyString(data.code, 40)
+        && isNonEmptyString(data.name, 140)
+        && isNonEmptyString(data.department, 80)
+        && data.defaultWeeklyPeriods is int && data.defaultWeeklyPeriods >= 1 && data.defaultWeeklyPeriods <= 15
+        && data.requiresLab is bool
+        && (!('applicableClassIds' in data) || isBoundedStringList(data.applicableClassIds, 40))
+        && isOptionalString(data, 'description', 500)
+        && data.status in ['active', 'inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClass(data, workspaceId, classId) {
+      return data.keys().hasAll(['id', 'ownerId', 'workspaceId', 'name', 'numericLevel', 'sections', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'workspaceId', 'name', 'numericLevel', 'academicTrack', 'sections', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == classId
+        && hasValidOwnership(data, workspaceId)
+        && isNonEmptyString(data.name, 100)
+        && data.numericLevel is int && data.numericLevel >= 1 && data.numericLevel <= 16
+        && isOptionalString(data, 'academicTrack', 120)
+        && data.sections is list && data.sections.size() <= 30
+        && (data.sections.size() == 0 || data.sections[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSection(data, workspaceId, sectionId) {
+      return data.keys().hasAll(['id', 'ownerId', 'workspaceId', 'classId', 'name', 'roomNumber', 'capacity', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'workspaceId', 'classId', 'name', 'roomNumber', 'capacity', 'classTeacherId', 'updatedAt'])
+        && data.id is string && data.id == sectionId
+        && hasValidOwnership(data, workspaceId)
+        && isValidId(data.classId)
+        && isNonEmptyString(data.name, 40)
+        && isNonEmptyString(data.roomNumber, 40)
+        && data.capacity is int && data.capacity >= 5 && data.capacity <= 120
+        && isOptionalString(data, 'classTeacherId', 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssignment(data, workspaceId, assignmentId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'workspaceId', 'classId', 'sectionId',
+          'subjectId', 'teacherId', 'requiredWeeklyPeriods', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'workspaceId', 'classId', 'sectionId',
+          'subjectId', 'teacherId', 'requiredWeeklyPeriods', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == assignmentId
+        && hasValidOwnership(data, workspaceId)
+        && isValidId(data.classId)
+        && isValidId(data.sectionId)
+        && isValidId(data.subjectId)
+        && isValidId(data.teacherId)
+        && data.requiredWeeklyPeriods is int && data.requiredWeeklyPeriods >= 1 && data.requiredWeeklyPeriods <= 15
+        && isOptionalString(data, 'notes', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTimetable(data, workspaceId, timetableId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'workspaceId', 'academicYear', 'generatedAt', 'status',
+          'workingDays', 'periodsPerDay', 'selectedSectionKeys', 'slots',
+          'metrics', 'verification', 'warnings', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'workspaceId', 'academicYear', 'weekId', 'weekLabel',
+          'generatedAt', 'status', 'workingDays', 'periodsPerDay', 'selectedSectionKeys',
+          'slots', 'metrics', 'verification', 'warnings', 'updatedAt'
+        ])
+        && data.id is string && data.id == timetableId
+        && hasValidOwnership(data, workspaceId)
+        && isNonEmptyString(data.academicYear, 40)
+        && isOptionalString(data, 'weekId', 40)
+        && isOptionalString(data, 'weekLabel', 120)
+        && isNonEmptyString(data.generatedAt, 60)
+        && data.status in ['draft', 'published']
+        && data.workingDays is list && data.workingDays.size() >= 1 && data.workingDays.size() <= 6
+        && data.periodsPerDay is int && data.periodsPerDay >= 1 && data.periodsPerDay <= 16
+        && isBoundedStringList(data.selectedSectionKeys, 120)
+        && data.slots is list && data.slots.size() <= 1500
+        && data.metrics is map
+        && data.verification is map
+        && data.warnings is list && data.warnings.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data, workspaceId, activityId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'workspaceId', 'action', 'entityType', 'entityName', 'summary', 'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'workspaceId', 'action', 'entityType', 'entityName', 'summary', 'timestamp'
+        ])
+        && data.id is string && data.id == activityId
+        && hasValidOwnership(data, workspaceId)
+        && data.action in ['created', 'updated', 'deleted', 'generated', 'exported', 'reset']
+        && data.entityType in ['teacher', 'subject', 'class', 'section', 'assignment', 'timetable', 'settings', 'system']
+        && isNonEmptyString(data.entityName, 160)
+        && isNonEmptyString(data.summary, 400)
+        && isNonEmptyString(data.timestamp, 60);
+    }
+
+    function isValidAssistantMessage(data, workspaceId, messageId) {
+      return data.keys().hasAll(['id', 'ownerId', 'workspaceId', 'role', 'content', 'timestamp'])
+        && data.keys().hasOnly(['id', 'ownerId', 'workspaceId', 'role', 'content', 'timestamp', 'model', 'relatedSection', 'relatedLabel'])
+        && data.id is string && data.id == messageId
+        && hasValidOwnership(data, workspaceId)
+        && data.role in ['user', 'assistant', 'error', 'system-notice']
+        && isNonEmptyString(data.content, 12000)
+        && isNonEmptyString(data.timestamp, 60)
+        && isOptionalString(data, 'model', 80)
+        && isOptionalString(data, 'relatedSection', 40)
+        && isOptionalString(data, 'relatedLabel', 120);
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — strictly private PII-isolated administrator profile
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'setupCompleted', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /workspaces/{workspaceId} — isolated school workspace root
+    // -------------------------------------------------------------------------
+    match /workspaces/{workspaceId} {
+      allow get: if isVerified() && isValidId(workspaceId) && (workspaceId == 'ws-' + request.auth.uid || (resource != null && existing().ownerId == request.auth.uid));
+      allow list: if isVerified() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(workspaceId)
+        && workspaceId == 'ws-' + request.auth.uid
+        && isValidWorkspace(incoming(), workspaceId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(workspaceId)
+        && existing().ownerId == request.auth.uid
+        && isValidWorkspace(incoming(), workspaceId)
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schoolName', 'academicYear', 'schoolAddress', 'schoolPhone',
+          'principalName', 'logoDataUrl', 'setupCompleted', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(workspaceId) && existing().ownerId == request.auth.uid;
+
+      // Settings subcollection
+      match /settings/{settingsId} {
+        allow get: if isValidId(settingsId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidId(settingsId)
+          && isValidSettings(incoming(), workspaceId)
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isValidId(settingsId)
+          && isValidSettings(incoming(), workspaceId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'schoolName', 'academicYear', 'workingDays', 'periodsPerDay',
+            'periodDurationMinutes', 'schoolStartTime', 'shortBreakAfterPeriod',
+            'shortBreakDurationMinutes', 'lunchBreakAfterPeriod', 'lunchDurationMinutes',
+            'maxConsecutivePeriodsPerTeacher', 'schoolAddress', 'schoolPhone',
+            'principalName', 'logoDataUrl', 'updatedAt'
+          ])
+          && isWorkspaceOwner(workspaceId);
+        allow delete: if isValidId(settingsId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Teachers subcollection
+      match /teachers/{teacherId} {
+        allow get: if isValidId(teacherId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidId(teacherId)
+          && isValidTeacher(incoming(), workspaceId, teacherId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isValidId(teacherId)
+          && isValidTeacher(incoming(), workspaceId, teacherId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'teacherCode', 'name', 'email', 'phone', 'department', 'qualifications',
+            'specializations', 'eligibleSubjectIds', 'eligibleClassIds',
+            'maxWeeklyPeriods', 'unavailableDays', 'availabilityOverrides', 'status', 'updatedAt'
+          ])
+          && isWorkspaceOwner(workspaceId);
+        allow delete: if isValidId(teacherId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Subjects subcollection
+      match /subjects/{subjectId} {
+        allow get: if isValidId(subjectId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidId(subjectId)
+          && isValidSubject(incoming(), workspaceId, subjectId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isValidId(subjectId)
+          && isValidSubject(incoming(), workspaceId, subjectId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'name', 'department', 'defaultWeeklyPeriods', 'requiresLab',
+            'applicableClassIds', 'description', 'status', 'updatedAt'
+          ])
+          && isWorkspaceOwner(workspaceId);
+        allow delete: if isValidId(subjectId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Classes subcollection
+      match /classes/{classId} {
+        allow get: if isValidId(classId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidId(classId)
+          && isValidClass(incoming(), workspaceId, classId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isValidId(classId)
+          && isValidClass(incoming(), workspaceId, classId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'numericLevel', 'academicTrack', 'sections', 'updatedAt'
+          ])
+          && isWorkspaceOwner(workspaceId);
+        allow delete: if isValidId(classId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Sections subcollection
+      match /sections/{sectionId} {
+        allow get: if isValidId(sectionId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidId(sectionId)
+          && isValidSection(incoming(), workspaceId, sectionId)
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isValidId(sectionId)
+          && isValidSection(incoming(), workspaceId, sectionId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'classId', 'name', 'roomNumber', 'capacity', 'classTeacherId', 'updatedAt'
+          ])
+          && isWorkspaceOwner(workspaceId);
+        allow delete: if isValidId(sectionId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Teaching Assignments subcollection
+      match /teachingAssignments/{assignmentId} {
+        allow get: if isValidId(assignmentId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidId(assignmentId)
+          && isValidAssignment(incoming(), workspaceId, assignmentId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isValidId(assignmentId)
+          && isValidAssignment(incoming(), workspaceId, assignmentId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'classId', 'sectionId', 'subjectId', 'teacherId',
+            'requiredWeeklyPeriods', 'notes', 'updatedAt'
+          ])
+          && isWorkspaceOwner(workspaceId);
+        allow delete: if isValidId(assignmentId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Timetables subcollection
+      match /timetables/{timetableId} {
+        allow get: if isValidId(timetableId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidTimetable(incoming(), workspaceId, timetableId)
+          && isValidId(timetableId)
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwner(workspaceId);
+        allow update: if isValidId(timetableId)
+          && isValidTimetable(incoming(), workspaceId, timetableId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'academicYear', 'weekId', 'weekLabel', 'generatedAt', 'status',
+            'workingDays', 'periodsPerDay', 'selectedSectionKeys', 'slots',
+            'metrics', 'verification', 'warnings', 'updatedAt'
+          ])
+          && isWorkspaceOwner(workspaceId);
+        allow delete: if isValidId(timetableId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Activity logs subcollection
+      match /activities/{activityId} {
+        allow get: if isValidId(activityId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidId(activityId)
+          && isValidActivity(incoming(), workspaceId, activityId)
+          && isWorkspaceOwner(workspaceId);
+        allow update: if false;
+        allow delete: if isValidId(activityId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+
+      // Private AI Assistant Messages subcollection
+      match /assistantMessages/{messageId} {
+        allow get: if isValidId(messageId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid && resource.data.workspaceId == workspaceId;
+        allow create: if isValidId(messageId)
+          && isValidAssistantMessage(incoming(), workspaceId, messageId)
+          && isWorkspaceOwner(workspaceId);
+        allow update: if false;
+        allow delete: if isValidId(messageId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}
